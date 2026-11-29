@@ -2,189 +2,129 @@
 import Layout from "../layouts/main.astro";
 import { Content } from "./info.md";
 import "./style.css";
-import "./info.css";
 ---
 
 <Layout>
     <div id="app">
-        <div id="statusBar" class="statusBar">
-            <div id="status"></div>
+        <canvas id="view" aria-label="Mandelbrot set. Drag to pan, pinch or scroll to zoom, double tap to zoom in."></canvas>
+        <div id="progress" aria-hidden="true"><div></div></div>
 
-            <div class="right">
-                <div id="OptionsBtn" class="toggleBtn">
-                    <span>Options</span>
-                </div>
-
-                <span>|</span>
-
-                <div id="JuliaBtn" class="toggleBtn">
-                    <span>Julia set</span>
-                </div>
-
-                <span>|</span>
-
-                <a
-                    id="gerhardLink"
-                    class="colorChanger link"
-                    href="https://gerhard.page"
-                >
-                    Built by Gerhard
-                </a>
-
-                <span>|</span>
-
-                <div id="infoBtn" class="toggleBtn colorChanger">
-                    <span>?</span>
-                </div>
-            </div>
+        <div id="juliaMarker" hidden aria-label="Julia point, drag to move">
+            <svg viewBox="0 0 44 44" aria-hidden="true">
+                <circle cx="22" cy="22" r="9" />
+                <path d="M22 4v10M22 30v10M4 22h10M30 22h10" />
+            </svg>
         </div>
 
-        <div id="canvasWrapper">
-            <div id="info" class="minimized">
-                <div id="infoBtnExit" class="exit colorChanger">x</div>
-                <div class="feed">
-                    <Content />
-                    <p class="me">- written & built by Gerhard -</p>
-                </div>
+        <header id="hud">
+            <div id="readout">
+                <span id="zoomOut">1×</span>
+                <span id="iterOut"></span>
+                <span id="phaseOut"></span>
             </div>
-            <canvas id="view"></canvas>
-        </div>
+            <nav id="toolbar">
+                <button id="btnHome" type="button" title="Reset view (0)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10" /></svg>
+                    <span>Home</span>
+                </button>
+                <button id="btnJulia" type="button" title="Julia set (J)" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12m-2 0a2 2 0 1 0 4 0a4 4 0 1 0-8 0a6 6 0 1 0 12 0a8 8 0 1 0-16 0" /></svg>
+                    <span>Julia</span>
+                </button>
+                <button id="btnSettings" type="button" title="Settings (S)" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+                    <span>Settings</span>
+                </button>
+                <button id="btnShare" type="button" title="Copy link to this location">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1" /></svg>
+                    <span>Share</span>
+                </button>
+                <button id="btnInfo" type="button" title="About (I)" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg>
+                    <span>About</span>
+                </button>
+            </nav>
+        </header>
 
-        <div id="controls" class="appWindow colorChanger">
-            <div id="controlsHeader" class="appHeader">
-                <span class="appTitle">Options</span>
-                <button class="appMinimize colorChanger" type="button">─</button
-                >
-            </div>
-
-            <div class="appBody">
+        <section id="settings" class="panel" hidden aria-label="Settings">
+            <header>
+                <h2>Settings</h2>
+                <button class="close" type="button" aria-label="Close">×</button>
+            </header>
+            <div class="body">
+                <label class="row">
+                    <span>Color</span>
+                    <input type="color" id="color" value="#00ffff" />
+                </label>
                 <div class="row">
-                    <label>
-                        Color <input type="color" id="fc" />
-                    </label>
-                    <label>
-                        Fill interior <input type="checkbox" id="fillInside" />
-                    </label>
-                </div>
-
-                <div class="row">
-                    <label>
-                        Glow
-                        <input
-                            type="range"
-                            id="mandelGlow"
-                            min="0"
-                            max="100"
-                            value="80"
-                        />
-                    </label>
-
-                    <label>
-                        <label>
-                            <button
-                                id="normalize-mandel"
-                                class="btn colorChanger">normalize</button
-                            >
-                        </label>
-                    </label>
-                </div>
-
-                <div class="row">
-                    <label>
-                        Iterations
-                        <input
-                            class="colorChanger"
-                            type="number"
-                            id="mandelIterations"
-                            value="200"
-                        />
-                    </label>
-                </div>
-            </div>
-        </div>
-
-        <div id="juliaBox" class="appWindow colorChanger">
-            <div id="juliaHeader" class="appHeader">
-                <span class="appTitle">Julia set</span>
-                <button class="appMinimize colorChanger" type="button">─</button
-                >
-            </div>
-
-            <div id="juliaContent" class="appBody">
-                <canvas id="juliaCanvas"></canvas>
-
-                <div class="juliaStatus">
-                    <div id="juliaStatus">No web worker</div>
-                    <div class="row">
-                        <div id="juliaCoordinates">
-                            Loading Julia-coordinates...
-                        </div>
-                        <button id="get" class="btn colorChanger"
-                            >get cursor</button
-                        >
+                    <span>Style</span>
+                    <div class="segmented" role="radiogroup">
+                        <label><input type="radio" name="style" value="glow" checked /><span>Glow</span></label>
+                        <label><input type="radio" name="style" value="bands" /><span>Bands</span></label>
                     </div>
                 </div>
-
+                <label class="row">
+                    <span>Glow</span>
+                    <input type="range" id="glow" min="0" max="100" value="55" />
+                </label>
+                <label class="row">
+                    <span>Fill interior</span>
+                    <input type="checkbox" id="fill" />
+                </label>
                 <div class="row">
-                    <label>
-                        Glow
-                        <input
-                            type="range"
-                            id="juliaGlow"
-                            min="0"
-                            max="100"
-                            value="30"
-                        />
-                    </label>
-
-                    <label>
-                        <button id="normalize-julia" class="btn colorChanger"
-                            >normalize</button
-                        >
-                    </label>
+                    <span>Iterations</span>
+                    <div class="inline">
+                        <label class="check"><input type="checkbox" id="autoIter" checked /><span>Auto</span></label>
+                        <input type="number" id="iterations" min="1" max="4000000" step="1" value="1000" inputmode="numeric" />
+                    </div>
                 </div>
+                <label class="row">
+                    <span>Resolution</span>
+                    <select id="quality">
+                        <option value="native">Sharp (device pixels)</option>
+                        <option value="1">Standard</option>
+                        <option value="0.5">Fast</option>
+                    </select>
+                </label>
+                <p id="engineInfo" class="muted"></p>
+            </div>
+        </section>
 
+        <section id="julia" class="panel" hidden aria-label="Julia set">
+            <header>
+                <h2>Julia set</h2>
+                <button class="close" type="button" aria-label="Close">×</button>
+            </header>
+            <div class="juliaWrap"><canvas id="juliaCanvas"></canvas></div>
+            <div class="body">
+                <p id="juliaC" class="mono"></p>
                 <div class="row">
-                    <label>
-                        Iterations
-                        <input
-                            class="colorChanger"
-                            type="number"
-                            id="juliaIterations"
-                            value="500"
-                        />
-                    </label>
+                    <span>Iterations</span>
+                    <div class="inline">
+                        <label class="check"><input type="checkbox" id="juliaAuto" checked /><span>Auto</span></label>
+                        <input type="number" id="juliaIter" min="1" max="50000" step="1" value="500" inputmode="numeric" />
+                    </div>
                 </div>
-
-                <div id="juliaResizeHandle" class="resizeHandle colorChanger">
+                <div class="row buttons">
+                    <button type="button" id="juliaCenter" class="btn">Point at screen center</button>
+                    <button type="button" id="juliaReset" class="btn">Reset Julia view</button>
                 </div>
+                <p class="muted">Drag the crosshair or tap the main view to pick the point.</p>
             </div>
-        </div>
+        </section>
 
-        <div id="juliaCursor" class="cursorWidget colorChanger">
-            <div class="ver">
-                <div class="line"></div><div class="line"></div>
-            </div>
-            <div class="hor">
-                <div class="line"></div><div class="line"></div>
-            </div>
-        </div>
+        <section id="info" hidden aria-label="About">
+            <button class="close" type="button" aria-label="Close">×</button>
+            <article class="feed">
+                <Content />
+                <p class="me">- written &amp; built by <a href="https://gerhard.page">Gerhard</a> -</p>
+            </article>
+        </section>
+
+        <div id="toast" role="status" aria-live="polite"></div>
     </div>
 </Layout>
 
-<script is:inline src="/mandelbrot/ui-dom.js"></script>
-<script is:inline src="/mandelbrot/fractal-helpers.js"></script>
-<script is:inline src="/mandelbrot/mandel-set.js"></script>
-<script is:inline src="/mandelbrot/julia-set.js"></script>
-<script is:inline>
-    // Patch worldToScreen to account for statusbar at top
-    // Use getBoundingClientRect for accurate height including any scaling
-    const _originalWorldToScreen = worldToScreen;
-    worldToScreen = function(cx, cy) {
-        const result = _originalWorldToScreen(cx, cy);
-        const statusBar = document.getElementById('statusBar');
-        const statusBarHeight = statusBar ? statusBar.getBoundingClientRect().height : 0;
-        return { sx: result.sx, sy: result.sy + statusBarHeight };
-    };
+<script>
+    import "../fractal/app.js";
 </script>
-<script is:inline src="/mandelbrot/main.js"></script>

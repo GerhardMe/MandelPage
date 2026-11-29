@@ -1,5 +1,0 @@
-emcc mandel.c -O3 \
-  -s EXPORTED_FUNCTIONS='["_init_framebuffer","_get_framebuffer_ptr","_render_rows","_render_frame","_malloc","_free"]' \
-  -s EXPORTED_RUNTIME_METHODS='["cwrap","HEAPU8"]' \
-  -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=2GB \
-  -o public/mandelbrot/mandel.js

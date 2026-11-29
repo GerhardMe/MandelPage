@@ -15,7 +15,13 @@
             nodejs_20
             pnpm
             emscripten # <- this gives you emcc
+            # headless browser testing (tests/browser.test.py)
+            playwright-driver.browsers
+            (python3.withPackages (ps: [ ps.playwright ]))
           ];
+
+          PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers}";
+          PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "true";
 
           shellHook = ''
             echo "🚀 Entered Astro dev shell"

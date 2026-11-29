@@ -1,304 +1,559 @@
+:root {
+    --accent: #00ffff;
+    --panel-bg: rgba(8, 10, 14, 0.78);
+    --panel-border: color-mix(in srgb, var(--accent) 35%, transparent);
+    --text: #e8eef2;
+    --muted: #8a979f;
+    --gap: 12px;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-t: env(safe-area-inset-top, 0px);
+    --bar-h: 44px;
+    font-size: 14px;
+}
+
 #app {
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
+    position: fixed;
+    inset: 0;
+    color: var(--text);
 }
 
-#canvasWrapper {
-    position: relative;
-    overflow: hidden;
-    flex: 1;
-}
-
-canvas {
+#view {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     display: block;
     touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
 }
 
-canvas:active {
+#view:active {
     cursor: grabbing;
 }
 
-label {
-    display: flex;
-    align-items: center;
-    gap: 0.8em;
-}
+/* ---------- progress ---------- */
 
-/* ---------- generic app window ---------- */
-
-.appWindow {
-    position: fixed;
-    padding: var(--app-padding);
-    background: var(--translucent-bg);
-    border: 1px solid;
-    border-radius: 2px;
-    user-select: none;
-    font-size: 12px;
-    color: white !important;
-    box-sizing: border-box;
-    z-index: 10;
-}
-
-/* palette left, julia right (their IDs still define placement) */
-#controls {
-    top: calc(2.4em + var(--app-margin));
-    left: var(--app-margin);
-    min-width: 250px;
-}
-
-#juliaBox {
-    top: calc(2.4em + var(--app-margin));
-    right: var(--app-margin);
-
-    height: 400px;
-    width: 520px;
-    min-height: 280px;
-    min-width: 400px;
-}
-
-#info {
+#progress {
     position: absolute;
-    width: 100%;
-    height: 100%;
-    background-color: var(--translucent-bg);
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    pointer-events: none;
+    z-index: 30;
 
+    div {
+        height: 100%;
+        width: 0;
+        background: var(--accent);
+        box-shadow: 0 0 6px var(--accent);
+        transition: width 0.15s linear, opacity 0.4s;
+    }
 }
 
-/* ---------- window header ---------- */
+/* ---------- HUD ---------- */
 
-.appHeader {
+#hud {
+    position: absolute;
+    top: calc(var(--safe-t) + var(--gap));
+    left: var(--gap);
+    right: var(--gap);
     display: flex;
     justify-content: space-between;
-    align-items: center;
-    margin: -1em -1em -1em -1em;
-    padding: 1em;
-    height: 4em;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    cursor: grab;
+    align-items: flex-start;
+    gap: var(--gap);
+    pointer-events: none;
+    z-index: 20;
 }
 
-.appHeader:active {
-    cursor: grabbing;
+#readout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--panel-bg);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    pointer-events: auto;
+
+    #zoomOut {
+        color: var(--accent);
+        font-weight: 700;
+    }
+
+    #iterOut,
+    #phaseOut {
+        color: var(--muted);
+    }
+
+    #phaseOut:empty {
+        display: none;
+    }
 }
 
-.appMinimize {
-    cursor: pointer;
-    width: 3em;
-    height: 2em;
-    margin-right: -1em;
-    margin-top: -1.3em;
-    text-align: center;
-    user-select: none;
+#toolbar {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--panel-bg);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    pointer-events: auto;
+
+    button {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 38px;
+        padding: 0 10px;
+        border-radius: 8px;
+        color: var(--text);
+        font-size: 13px;
+        transition: background 0.15s, color 0.15s;
+
+        &:hover {
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--accent);
+        }
+
+        &[aria-pressed="true"] {
+            color: var(--accent);
+            background: color-mix(in srgb, var(--accent) 14%, transparent);
+        }
+    }
+
+    svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
 }
 
-/* ---------- window body ---------- */
+/* ---------- panels ---------- */
 
-.appBody {
-    margin-top: 0.5em;
-    flex: 1 1 auto;
+.panel {
+    position: absolute;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+
+    &[hidden] {
+        display: none;
+    }
+
+    > header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 8px 8px 14px;
+
+        h2 {
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: var(--accent);
+        }
+    }
+
+    .body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 4px 14px 14px;
+        overflow-y: auto;
+    }
+}
+
+.close {
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--muted);
+
+    &:hover {
+        color: var(--text);
+        background: rgba(255, 255, 255, 0.08);
+    }
 }
 
 .row {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 32px;
 
-    justify-content: right;
-    margin-bottom: 0.3em;
+    > span:first-child {
+        color: var(--muted);
+        flex-shrink: 0;
+    }
 
-    label:not(:last-child) {
-        margin-right: 1em;
+    &.buttons {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 8px;
     }
 }
 
-/* ---------- range & color inputs ---------- */
+.inline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
 
-input[type="color"] {
-    width: 1.3em;
-    height: 1.3em;
-    border: none;
-    padding: 0;
-    border-radius: 5px;
-    background: #111;
+.check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.muted {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.mono {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12px;
+    word-break: break-all;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+    accent-color: var(--accent);
+    width: 18px;
+    height: 18px;
 }
 
 input[type="range"] {
-    min-width: 180px;
-    width: 100%;
-    appearance: auto;
+    accent-color: var(--accent);
+    width: 150px;
+}
+
+input[type="color"] {
+    width: 44px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    background: none;
+    cursor: pointer;
+}
+
+input[type="number"],
+select {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 13px;
 }
 
 input[type="number"] {
-    max-width: 8em;
-    appearance: auto;
-    border: 1px solid;
-    border-radius: 3px;
-    padding: 1px;
-    padding-left: 0.2em;
-}
+    width: 96px;
+    font-variant-numeric: tabular-nums;
 
-/* ---------- julia specifics ---------- */
-
-#juliaCanvas {
-    width: 100%;
-    height: 100%;
-    border-radius: 2px;
-}
-
-.resizeHandle {
-    position: absolute;
-    width: 12px;
-    height: 12px;
-    right: 3px;
-    bottom: 3px;
-    border-right: 1px solid;
-    border-bottom: 1px solid;
-    cursor: se-resize;
-}
-
-.juliaStatus {
-    margin-top: 8px;
-    text-align: right;
-
-    div {
-        margin-bottom: 0.3em;
+    &:disabled {
+        opacity: 0.6;
     }
 }
 
-/* ---------- minimized states (used by JS) ---------- */
-
-.minimized {
-    display: none;
+select option {
+    background: #111;
 }
 
-/* Completely hide the entire window when minimized */
-.appWindow.minimized {
-    display: none;
-}
-
-/* hide julia cursor when juliaBox minimized */
-#juliaBox.minimized+#juliaCursor {
-    display: none;
-}
-
-/* ---------- status bar ---------- */
-
-.statusBar {
-    height: 2.4em;
-    padding: 4px 8px;
-    background: #0c0c0c;
-    border-bottom: 1px solid #3a3a3a;
-    font-size: 11px;
-
-    width: 100%;
+.segmented {
     display: flex;
-    justify-content: space-between;
-}
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 7px;
+    overflow: hidden;
 
-.right {
-    div {
-        display: inline;
+    label {
+        cursor: pointer;
     }
-}
 
-.toggleBtn {
-    background: none;
-    border: none;
-    cursor: pointer;
+    input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+    }
 
     span {
-        user-select: none;
+        display: block;
+        padding: 5px 12px;
+        font-size: 13px;
     }
-}
 
-.toggleBtn:hover {
-    text-decoration: underline;
-}
+    input:checked + span {
+        background: color-mix(in srgb, var(--accent) 22%, transparent);
+        color: var(--accent);
+    }
 
-.link:hover {
-    text-decoration: underline;
+    input:focus-visible + span {
+        outline: 2px solid var(--accent);
+    }
 }
 
 .btn {
-    border: 1px solid;
-    border-radius: 3px;
-    padding: 2px 5px;
-    margin-left: 1em;
-    cursor: pointer;
+    padding: 7px 12px;
+    border-radius: 7px;
+    border: 1px solid var(--panel-border);
+    font-size: 12px;
+
+    &:hover {
+        background: rgba(255, 255, 255, 0.08);
+    }
 }
 
-.btn:active {
-    border: 3px solid;
-    padding: 0px 3px;
+/* desktop placement */
+
+#settings {
+    top: calc(var(--safe-t) + var(--gap) + 56px);
+    right: var(--gap);
+    width: 300px;
+    max-height: calc(100% - 90px);
 }
 
-/* ---------- julia cursor ---------- */
+#julia {
+    left: var(--gap);
+    bottom: var(--gap);
+    width: 380px;
+    height: 520px;
+    min-width: 260px;
+    min-height: 360px;
+    max-width: calc(100% - 2 * var(--gap));
+    max-height: calc(100% - 90px);
+    resize: both;
 
-.cursorWidget {
+    .juliaWrap {
+        flex: 1;
+        min-height: 120px;
+        margin: 0 8px;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #000;
+    }
+
+    #juliaCanvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+        cursor: grab;
+    }
+
+    .body {
+        flex: none;
+        padding-top: 10px;
+    }
+}
+
+/* ---------- Julia marker ---------- */
+
+#juliaMarker {
     position: absolute;
-    width: 60px;
-    height: 60px;
-    border-radius: 50%;
-    background: var(--translucent-bg);
-    transform: translate(-50%, -50%);
-    cursor: grab;
-    z-index: 5;
-    overflow: hidden;
-    user-select: none;
-}
+    left: 0;
+    top: 0;
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+    z-index: 15;
+    touch-action: none;
+    cursor: move;
+    color: var(--accent);
+    filter: drop-shadow(0 0 3px #000) drop-shadow(0 0 1px #000);
 
-.cursorWidget:active {
-    cursor: grabbing;
-}
-
-.cursorWidget .ver,
-.cursorWidget .hor {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    display: flex;
-    justify-content: space-evenly;
-}
-
-.cursorWidget .ver {
-    flex-direction: column;
-    transform: translate(50%);
-}
-
-.cursorWidget .hor {
-    flex-direction: row;
-    transform: translate(0, 50%);
-}
-
-.cursorWidget .ver .line {
-    border-left: 1px solid;
-}
-
-.cursorWidget .hor .line {
-    border-top: 1px solid;
-}
-
-.cursorWidget .line {
-    width: calc(50% - 5px);
-    height: calc(50% - 5px);
-}
-
-/* ---------- mobile ---------- */
-
-@media (max-width: 768px) {
-    #juliaBox,
-    #juliaCursor,
-    #JuliaBtn,
-    #JuliaBtn + span {
+    &[hidden] {
         display: none;
     }
 
-    input[type="range"] {
-        min-width: 120px;
-        width: 120px;
+    svg {
+        width: 100%;
+        height: 100%;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
     }
 }
 
+/* ---------- toast ---------- */
+
+#toast {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--safe-b) + 24px);
+    transform: translate(-50%, 20px);
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 40;
+
+    &.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
+}
+
+/* ---------- About ---------- */
+
+#info {
+    position: absolute;
+    inset: 0;
+    z-index: 35;
+    overflow-y: auto;
+    background: rgba(0, 0, 0, 0.82);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    font-family: "Palatino Linotype", "Fira Sans", serif;
+
+    &[hidden] {
+        display: none;
+    }
+
+    .close {
+        position: sticky;
+        top: calc(var(--safe-t) + 10px);
+        margin: 10px 10px 0 auto;
+        font-size: 28px;
+        background: var(--panel-bg);
+    }
+
+    .feed {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 1em 1.2em 8em;
+        line-height: 1.7;
+        font-size: 16px;
+
+        h1,
+        h2 {
+            font-family: "Fira Sans", sans-serif;
+            color: var(--accent);
+            margin: 0.5em 0 0.8em;
+        }
+
+        p {
+            margin-bottom: 1em;
+        }
+
+        a {
+            color: var(--accent);
+        }
+
+        .katex {
+            margin: 1.3em 0;
+        }
+
+        .me {
+            padding-top: 3em;
+            text-align: center;
+            color: var(--muted);
+        }
+    }
+}
+
+/* ---------- phones ---------- */
+
+@media (max-width: 720px) {
+    #hud {
+        position: static;
+    }
+
+    #readout {
+        position: absolute;
+        top: calc(var(--safe-t) + 8px);
+        left: 8px;
+        right: auto;
+        max-width: calc(100% - 16px);
+        z-index: 20;
+    }
+
+    #toolbar {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: calc(var(--safe-b) + 8px);
+        justify-content: space-around;
+        z-index: 26;
+
+        button {
+            flex-direction: column;
+            gap: 2px;
+            min-height: 48px;
+            padding: 4px 6px;
+            font-size: 10px;
+            flex: 1;
+            justify-content: center;
+        }
+    }
+
+    .panel {
+        left: 0 !important;
+        right: 0 !important;
+        top: auto !important;
+        width: auto !important;
+        max-width: none;
+        bottom: calc(var(--safe-b) + 66px) !important;
+        max-height: 58%;
+        border-radius: 14px 14px 0 0;
+        border-left: none;
+        border-right: none;
+        resize: none !important;
+    }
+
+    #julia {
+        height: 56% !important;
+        min-height: 0;
+
+        .body {
+            gap: 6px;
+            padding-bottom: 10px;
+        }
+
+        .muted {
+            display: none;
+        }
+    }
+
+    #toast {
+        bottom: calc(var(--safe-b) + 76px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition: none !important;
+    }
+}

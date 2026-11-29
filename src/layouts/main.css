@@ -37,16 +37,15 @@ a {
     text-decoration: none;
 }
 
-button,
-input,
-textarea,
-select {
+button {
     all: unset;
+    cursor: pointer;
 }
 
-input[type="checkbox"] {
-    margin: 0;
-    appearance: checkbox;
+input,
+select {
+    font: inherit;
+    color: inherit;
 }
 
 

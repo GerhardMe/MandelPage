@@ -12,5 +12,9 @@ export default defineConfig({
     base: '/',
     server: {
         host: '0.0.0.0'
-    }
+    },
+    vite: {
+        // render workers are ES modules (they import the engine + wasm)
+        worker: { format: 'es' },
+    },
 })
