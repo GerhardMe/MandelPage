@@ -206,8 +206,8 @@ function startWorkerJob(stageIndex) {
     if (!workerReady) return;
     const stage = STAGES[stageIndex];
     const scale = stage.scale;
-    const fbW = fullW * canvasDpr;
-    const fbH = fullH * canvasDpr;
+    const fbW = canvas.width;
+    const fbH = canvas.height;
     if (!fbW || !fbH) return;
     const jobId = nextJobId++;
     currentJobId = jobId;
@@ -333,6 +333,11 @@ function initWorker() {
     };
     worker.onerror = (err) => {
         setErrorStatus(err.message || "worker error");
+        // Don't stay stuck waiting for a frame that will never arrive
+        jobInFlight = false;
+        currentJobId = null;
+        currentStage = -1;
+        stagePending = false;
     };
     worker.onmessageerror = () => {
         setErrorStatus("worker message error");

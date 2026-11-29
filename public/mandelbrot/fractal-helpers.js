@@ -114,10 +114,11 @@ function resize() {
     const newH = Math.max(1, Math.floor(rect.height));
     fullW = newW;
     fullH = newH;
-    canvas.width = fullW * canvasDpr;
-    canvas.height = fullH * canvasDpr;
-    baseCanvas.width = fullW * canvasDpr;
-    baseCanvas.height = fullH * canvasDpr;
+    // Framebuffer sizes must be integers (fractional DPR like 1.25 breaks ImageData)
+    canvas.width = Math.round(fullW * canvasDpr);
+    canvas.height = Math.round(fullH * canvasDpr);
+    baseCanvas.width = canvas.width;
+    baseCanvas.height = canvas.height;
     baseValid = false;
     lastGray = null;
     if (workerReady) {
