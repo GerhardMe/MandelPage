@@ -1,8 +1,9 @@
-// Coloring. Independent of the iteration limit, so raising iterations never
-// washes the image out (no more "normalize" button):
-//   glow  - brightness from the distance estimate (distance to the set's
-//           boundary in screen pixels): thin bright filaments with a halo
-//   bands - smooth iteration count on a log scale, shaded by the glow
+// Coloring:
+//   glow  - the original look: smooth iteration count, normalized to the
+//           frame's range (the old "normalize" button, done automatically),
+//           through the glow curve, in the accent color
+//   bands - smooth iteration count on a log scale, shaded by the distance
+//           estimate
 // The Julia shader (julia.js) implements the same formulas in GLSL.
 
 export const NU_INTERIOR = -1; // proven interior
@@ -29,9 +30,28 @@ export function glowIntensity(distCss, g) {
     return (1 + distCss / g) ** -1.5;
 }
 
+// The original glow curve: brightness 0..1 for normalized escape time g.
+//   glow 0..50:  power curve, exponent 3 -> 0.25, blended toward linear
+//   glow 50..100: burns into a band near the top, blended from linear
+export function glowCurve(g, glow) {
+    if (g <= 0) return 0;
+    if (g >= 1) return 1;
+    if (glow <= 50) {
+        const t = glow / 50;
+        return g ** (3 + (0.25 - 3) * t) * (1 - t) + g * t;
+    }
+    const u = (glow - 50) / 50;
+    const band = 1 - 0.8 * u;
+    return Math.min(1, g / band) * u + g * (1 - u);
+}
+
+const CURVE_N = 1024;
+
 export class Colorizer {
     constructor() {
-        this.settings = { color: "#00ffff", mode: "glow", glow: 55, fill: false, dpr: 1 };
+        this.settings = { color: "#00ffff", mode: "glow", glow: 80, fill: false, dpr: 1 };
+        this.lo = 0; // escape-time range mapped to 0..1 in glow mode
+        this.range = 200;
         this.build();
     }
 
@@ -46,16 +66,16 @@ export class Colorizer {
         const g = glowWidth(glow);
         this.mode = mode;
 
-        // glow mode: final color per distance; bands mode: shade per distance
-        this.glowLut = new Uint8ClampedArray(LDE_N * 3);
+        this.curveLut = new Uint8ClampedArray((CURVE_N + 1) * 3);
+        for (let k = 0; k <= CURVE_N; k++) {
+            const w = glowCurve(k / CURVE_N, glow);
+            for (let ch = 0; ch < 3; ch++) this.curveLut[k * 3 + ch] = 255 * c[ch] * w + 0.5;
+        }
+
+        // bands mode: shade per distance to the boundary
         this.shadeLut = new Float32Array(LDE_N);
         for (let k = 0; k < LDE_N; k++) {
             const dist = 2 ** (k / LDE_STEPS + LDE_MIN) / dpr;
-            const I = glowIntensity(dist, g);
-            const hot = I ** 4 * 0.6;
-            for (let ch = 0; ch < 3; ch++) {
-                this.glowLut[k * 3 + ch] = 255 * (c[ch] * I + (1 - c[ch]) * hot);
-            }
             this.shadeLut[k] = 0.3 + 0.7 * glowIntensity(dist, g * 8) ** 0.4;
         }
 
@@ -76,7 +96,8 @@ export class Colorizer {
     // Paint the w*h rect at (x, y) of full-frame buffers (row stride `stride`)
     // into `out` (w*h*4 RGBA). Unknown pixels are left untouched.
     paint(nuBuf, ldeBuf, stride, x, y, w, h, out) {
-        const { glowLut, shadeLut, bandLut, interior } = this;
+        const { curveLut, shadeLut, bandLut, interior } = this;
+        const lo = this.lo, scale = CURVE_N / this.range;
         const bands = this.mode === "bands";
         let o = 0;
         for (let j = 0; j < h; j++) {
@@ -92,13 +113,15 @@ export class Colorizer {
                     out[o + 2] = interior[2];
                     continue;
                 }
-                let k = ((ldeBuf[p] - LDE_MIN) * LDE_STEPS) | 0;
-                k = k < 0 ? 0 : k >= LDE_N ? LDE_N - 1 : k;
                 if (!bands) {
-                    out[o] = glowLut[k * 3];
-                    out[o + 1] = glowLut[k * 3 + 1];
-                    out[o + 2] = glowLut[k * 3 + 2];
+                    let k = ((nu - lo) * scale) | 0;
+                    k = (k < 0 ? 0 : k > CURVE_N ? CURVE_N : k) * 3;
+                    out[o] = curveLut[k];
+                    out[o + 1] = curveLut[k + 1];
+                    out[o + 2] = curveLut[k + 2];
                 } else {
+                    let k = ((ldeBuf[p] - LDE_MIN) * LDE_STEPS) | 0;
+                    k = k < 0 ? 0 : k >= LDE_N ? LDE_N - 1 : k;
                     const t = Math.log(nu + 1) * BAND_DENSITY;
                     const b = (((t - Math.floor(t)) * BAND_N) | 0) * 3;
                     const s = shadeLut[k];

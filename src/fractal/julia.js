@@ -18,7 +18,8 @@ uniform float uDpr;
 uniform vec2 uC;
 uniform int uMaxIter;
 uniform vec3 uColor;
-uniform float uGlow;    // halo width in CSS pixels
+uniform float uGlow;    // halo width in CSS pixels (bands shading)
+uniform float uCurve;   // glow slider 0..100 (glow mode)
 uniform int uMode;      // 0 glow, 1 bands
 uniform int uFill;
 uniform float uBand;
@@ -45,9 +46,18 @@ vec3 shade(vec2 frag) {
     float nu = float(i) + 1.0 - log2(lz / log(256.0));
     float lde = log2(sqrt(r2) * lz) - log2(length(dz)) - dzLog2 - log2(uPx) - log2(uDpr);
     float dist = exp2(clamp(lde, -30.0, 60.0));
-    float I = pow(1.0 + dist / uGlow, -1.5);
     if (uMode == 0) {
-        return uColor * I + (1.0 - uColor) * pow(I, 4.0) * 0.6;
+        // original look: escape time relative to the limit, glow curve
+        float g = clamp(nu / float(uMaxIter), 0.0, 1.0);
+        float w;
+        if (uCurve <= 50.0) {
+            float t = uCurve / 50.0;
+            w = pow(g, 3.0 - 2.75 * t) * (1.0 - t) + g * t;
+        } else {
+            float u = (uCurve - 50.0) / 50.0;
+            w = min(1.0, g / (1.0 - 0.8 * u)) * u + g * (1.0 - u);
+        }
+        return uColor * w;
     }
     float t = log(nu + 1.0) * uBand;
     float w = 0.5 - 0.5 * cos(6.283185307 * fract(t));
@@ -78,7 +88,7 @@ export class JuliaView {
         this.span = HOME_SPAN; // complex units across the shorter side
         this.autoIter = true;
         this.iterations = 500;
-        this.style = { color: "#00ffff", mode: "glow", glow: 55, fill: false };
+        this.style = { color: "#00ffff", mode: "glow", glow: 30, fill: false };
         this.cssW = 1;
         this.cssH = 1;
         this.dpr = 1;
@@ -98,7 +108,7 @@ export class JuliaView {
             return;
         }
         this.u = {};
-        for (const name of ["uRes", "uCenter", "uPx", "uDpr", "uC", "uMaxIter", "uColor", "uGlow", "uMode", "uFill", "uBand"]) {
+        for (const name of ["uRes", "uCenter", "uPx", "uDpr", "uC", "uMaxIter", "uColor", "uGlow", "uMode", "uFill", "uBand", "uCurve"]) {
             this.u[name] = gl.getUniformLocation(this.program, name);
         }
         const buf = gl.createBuffer();
@@ -187,6 +197,7 @@ export class JuliaView {
         gl.uniform1i(u.uMaxIter, this.maxIter);
         gl.uniform3fv(u.uColor, hexToRgb01(this.style.color));
         gl.uniform1f(u.uGlow, glowWidth(this.style.glow));
+        gl.uniform1f(u.uCurve, this.style.glow);
         gl.uniform1i(u.uMode, this.style.mode === "bands" ? 1 : 0);
         gl.uniform1i(u.uFill, this.style.fill ? 1 : 0);
         gl.uniform1f(u.uBand, BAND_DENSITY);

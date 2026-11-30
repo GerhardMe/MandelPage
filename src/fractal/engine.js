@@ -1,6 +1,6 @@
 // Thin wrapper around the standalone WASM engine (engine/mandel.c).
 
-const TILE_MAX = 64 * 64;
+const TILE_MIN = 64 * 64; // initial output buffer size in pixels (grows)
 const REF_CHUNK_MS = 30;
 // BLA accuracy: relative size of the neglected dz^2 term. Must sit near
 // double precision: later iterations amplify any error (2^-32 already gives
@@ -28,10 +28,21 @@ export class Engine {
     constructor(ex) {
         this.ex = ex;
         ex._initialize?.();
-        this.outNu = ex.wasm_malloc(TILE_MAX * 4);
-        this.outLde = ex.wasm_malloc(TILE_MAX * 4);
+        this.outCap = 0;
+        this.ensureOut(TILE_MIN);
         this.refs = new Map(); // id -> { ptr, len }
         this.orbit = null; // reference orbit being computed: { ptr, cap, index }
+    }
+
+    ensureOut(count) {
+        if (count <= this.outCap) return;
+        if (this.outCap) {
+            this.ex.wasm_free(this.outNu);
+            this.ex.wasm_free(this.outLde);
+        }
+        this.outCap = count;
+        this.outNu = this.ex.wasm_malloc(count * 4);
+        this.outLde = this.ex.wasm_malloc(count * 4);
     }
 
     // Views must be recreated after every call that may grow memory.
@@ -125,7 +136,7 @@ export class Engine {
         const r = t.refId != null ? this.refs.get(t.refId) : null;
         if (t.refId != null && !r) throw new Error(`unknown reference ${t.refId}`);
         const count = t.w * t.h;
-        if (count > TILE_MAX) throw new Error("tile too large");
+        this.ensureOut(count);
         const bla = r && t.cMaxLog2 != null ? this.blaFor(r, t.cMaxLog2, t.blaEps ?? BLA_EPS) : 0;
         this.ex.render_tile(
             r ? r.ptr : 0, r ? r.len : 0, bla, t.refX || 0, t.refY || 0,

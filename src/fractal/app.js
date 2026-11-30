@@ -9,7 +9,7 @@ import { View, formatZoom } from "./view.js";
 const $ = (s) => document.querySelector(s);
 const canvas = $("#view");
 const MIN_ZOOM_LOG2 = -2;
-const SETTINGS_KEY = "mandel.settings.v2";
+const SETTINGS_KEY = "mandel.settings.v3";
 
 // ---------------- state ----------------
 
@@ -19,9 +19,9 @@ let cssW = 1, cssH = 1;
 let juliaPoint = null; // exact point {x, y, P}
 
 const settings = {
-    color: "#00ffff", mode: "glow", glow: 55, fill: false,
+    color: "#00ffff", mode: "glow", glow: 80, fill: false,
     autoIter: true, iterations: 1000, quality: "native",
-    juliaAuto: true, juliaIter: 500,
+    juliaAuto: true, juliaIter: 500, juliaGlow: 30,
     ...loadSettings(),
 };
 
@@ -251,7 +251,7 @@ function applyStyle() {
     document.documentElement.style.setProperty("--accent", settings.color);
     renderer.colorizer.set(style);
     renderer.recolor();
-    julia.setStyle(style);
+    julia.setStyle({ ...style, glow: settings.juliaGlow });
     saveSettings();
 }
 
@@ -295,7 +295,7 @@ applyStyle();
 // ---------------- Julia ----------------
 
 const marker = $("#juliaMarker");
-const juliaAuto = $("#juliaAuto"), juliaIter = $("#juliaIter");
+const juliaAuto = $("#juliaAuto"), juliaIter = $("#juliaIter"), juliaGlow = $("#juliaGlow");
 
 if (julia.failed) {
     $("#juliaC").textContent = `Julia preview unavailable: ${julia.failed}`;
@@ -346,6 +346,8 @@ marker.addEventListener("pointerdown", (e) => {
     marker.addEventListener("pointercancel", up);
 });
 
+juliaGlow.value = settings.juliaGlow;
+juliaGlow.addEventListener("input", () => { settings.juliaGlow = Number(juliaGlow.value); applyStyle(); });
 juliaAuto.checked = settings.juliaAuto;
 juliaIter.value = settings.juliaIter;
 julia.autoIter = settings.juliaAuto;

@@ -6,13 +6,16 @@
 //      doubles). An existing one is reused while it is precise enough and
 //      near; otherwise a new one is computed, preferably at the deepest point
 //      of the previous image.
-//   3. Render all tiles at levels 16px -> 4px blocks, center first, then
-//      the full-resolution pass top to bottom behind a scanline: each tile
-//      row is filled with the accent color when work on it starts.
-//   4. Fix glitches (pixels the reference could not serve) with extra
-//      references, and - in auto mode - double the iteration limit while
-//      pixels are still unresolved (neither escaped nor proven interior),
-//      re-rendering only those pixels.
+//   3. Preview: all tiles at 16px then 4px blocks, center first. In auto
+//      mode the iteration limit doubles while preview pixels are unresolved
+//      (neither escaped nor proven interior). The preview also sets the
+//      color range.
+//   4. Scan: the full-resolution pass in full-width strips, revealed
+//      strictly top to bottom, with a band in the accent color on the next
+//      strip (as the original renderer did).
+//   5. Fix glitches (pixels the reference could not serve) with extra
+//      references, and keep deepening while full-resolution pixels are
+//      unresolved, re-rendering only those pixels.
 // Any view change starts a new frame; stale results are dropped.
 
 import { toLimbs, rescale } from "./bigfixed.js";
@@ -20,7 +23,7 @@ import { Colorizer, NU_GLITCH, NU_INTERIOR, NU_MAXITER } from "./palette.js";
 import { View } from "./view.js";
 
 const TILE = 64;
-const LEVELS = [4, 2, 0];
+const PREVIEW_LEVELS = [4, 2];
 const DIRECT_PE = -17; // pixels >= 2^-17: plain doubles are accurate enough
 const MAX_GLITCH_REFS = 8;
 const MAX_ESCALATIONS = 6;
@@ -110,6 +113,7 @@ export class Renderer {
         const f = this.frame;
         if (!f) return;
         this.paintRect(f, 0, 0, f.W, f.H);
+        if (f.scanStrip) this.drawScanline(f);
         this.requestDraw();
     }
 
@@ -240,7 +244,8 @@ export class Renderer {
             ty: Math.ceil(H / TILE),
             queue: [], qhead: 0, inflight: 0, done: false, stale: false,
             primary: null, refs: [], refOffsets: new Map(),
-            glitchRefs: 0, escalations: 0, scanRow: -1,
+            glitchRefs: 0, escalations: 0,
+            scanY: 0, scanStrip: 0, scanDone: new Map(),
             t0: performance.now(), ms: 0,
         };
         if (prev) {
@@ -263,7 +268,24 @@ export class Renderer {
             f.primary = ref;
         }
         this.setStatus({ phase: "rendering", progress: 0 });
-        this.queueTiles(f, this.allTiles(f), LEVELS, "all", f.primary);
+        this.queueTiles(f, this.allTiles(f), PREVIEW_LEVELS, "all", f.primary);
+        await this.drain(f);
+        if (f.stale) return;
+
+        // settle the iteration depth on the cheap preview
+        for (;;) {
+            const st = this.scan(f);
+            if (!this.wantsDeeper(f, st)) break;
+            if (!(await this.deepen(f))) break;
+            if (f.stale) return;
+            this.queueTiles(f, st.unresolvedTiles, [PREVIEW_LEVELS.at(-1)], "maxiter", f.primary);
+            await this.drain(f);
+            if (f.stale) return;
+        }
+        this.updateRange(f);
+
+        this.setStatus({ phase: "scanning", progress: 0 });
+        this.queueScan(f, f.primary);
         await this.drain(f);
         if (f.stale) return;
 
@@ -282,17 +304,9 @@ export class Renderer {
                 if (f.stale) return;
                 continue;
             }
-            if (this.settings.autoIter && st.unresolved > st.total * 0.0005 &&
-                f.escalations < MAX_ESCALATIONS && f.maxIter < ITER_CAP) {
-                f.escalations++;
-                f.maxIter = Math.min(ITER_CAP, f.maxIter * 2);
-                this.setStatus({ phase: "deepening" });
-                if (!f.direct) {
-                    const ref = await this.ensureLength(f.primary, f.maxIter, f);
-                    if (f.stale) return;
-                    if (!ref) break;
-                    f.primary = ref;
-                }
+            if (this.wantsDeeper(f, st)) {
+                if (!(await this.deepen(f))) break;
+                if (f.stale) return;
                 this.queueTiles(f, st.unresolvedTiles, [0], "maxiter", f.primary);
                 await this.drain(f);
                 if (f.stale) return;
@@ -306,6 +320,42 @@ export class Renderer {
         if (this.settings.autoIter) this.auto = { iter: f.maxIter, zoomLog2: f.view.zoomLog2 };
         this.setStatus({ phase: "done", progress: 1 });
         this.hooks.onFrameDone?.(f);
+    }
+
+    wantsDeeper(f, st) {
+        return this.settings.autoIter && st.unresolved > st.total * 0.0005 &&
+            f.escalations < MAX_ESCALATIONS && f.maxIter < ITER_CAP;
+    }
+
+    // Double the iteration limit (and extend the reference). False if the
+    // reference could not be extended.
+    async deepen(f) {
+        f.escalations++;
+        f.maxIter = Math.min(ITER_CAP, f.maxIter * 2);
+        this.setStatus({ phase: "deepening" });
+        if (f.direct) return true;
+        const ref = await this.ensureLength(f.primary, f.maxIter, f);
+        if (f.stale || !ref) return false;
+        f.primary = ref;
+        return true;
+    }
+
+    // Glow coloring maps the frame's escape times to 0..1: from just below
+    // the fastest escaping pixel up to the 99.95th percentile. Matches the
+    // original at the home view (escape time / 200) and its "normalize"
+    // button when zoomed in.
+    updateRange(f) {
+        const nu = f.slot.nu;
+        const step = Math.max(1, Math.floor(nu.length / 100000));
+        const vals = [];
+        for (let p = 0; p < nu.length; p += step) if (nu[p] >= 0) vals.push(nu[p]);
+        if (vals.length < 16) return;
+        const a = Float32Array.from(vals).sort();
+        const lo = a[0] - 1, hi = a[Math.floor(a.length * 0.9995)];
+        this.colorizer.lo = lo;
+        this.colorizer.range = Math.max(4, hi - lo);
+        this.paintRect(f, 0, 0, f.W, f.H);
+        this.requestDraw();
     }
 
     allTiles(f) {
@@ -327,33 +377,68 @@ export class Renderer {
         return o;
     }
 
-    queueTiles(f, tiles, levels, mode, ref) {
+    // Task for the rect (x0, y0, tw, th) sampled every 2^level pixels.
+    task(f, ref, x0, y0, tw, th, level, mode) {
         const r = this.refOffset(f, ref);
         const c = f.direct ? f.view.centerDouble() : { x: 0, y: 0 };
         // largest |dc| any pixel of this frame has relative to the reference
         const cMaxLog2 = ref ? Math.log2(Math.hypot(f.W, f.H) + Math.hypot(r.ox, r.oy) + 2) + f.pxLog2 : null;
+        const step = 1 << level;
+        return {
+            gen: f.gen, x0, y0, tw, th, level, mode,
+            refId: ref ? ref.id : null, refX: c.x, refY: c.y,
+            w: Math.ceil(tw / step), h: Math.ceil(th / step),
+            // engine wants offsets from the reference with imaginary up
+            ox: x0 + 0.5 - f.W / 2 - r.ox,
+            oy: -(y0 + 0.5 - f.H / 2 - r.oy),
+            sx: step, sy: -step,
+            pm: f.pm, pe: f.pe, maxIter: f.maxIter, cMaxLog2,
+        };
+    }
+
+    queueTiles(f, tiles, levels, mode, ref) {
         for (const level of levels) {
-            const step = 1 << level;
-            const scan = mode === "all" && level === 0;
-            for (const t of scan ? [...tiles].sort((a, b) => a - b) : tiles) {
+            for (const t of tiles) {
                 const x0 = (t % f.tx) * TILE;
                 const y0 = ((t / f.tx) | 0) * TILE;
-                const tw = Math.min(TILE, f.W - x0);
-                const th = Math.min(TILE, f.H - y0);
-                f.queue.push({
-                    gen: f.gen, x0, y0, tw, th, level, mode, scan,
-                    refId: ref ? ref.id : null, refX: c.x, refY: c.y,
-                    w: Math.ceil(tw / step), h: Math.ceil(th / step),
-                    // engine wants offsets from the reference with imaginary up
-                    ox: x0 + 0.5 - f.W / 2 - r.ox,
-                    oy: -(y0 + 0.5 - f.H / 2 - r.oy),
-                    sx: step, sy: -step,
-                    pm: f.pm, pe: f.pe, maxIter: f.maxIter, cMaxLog2,
-                });
+                f.queue.push(this.task(f, ref, x0, y0, Math.min(TILE, f.W - x0), Math.min(TILE, f.H - y0), level, mode));
             }
         }
         f.tasksTotal = f.queue.length;
         this.dispatch();
+    }
+
+    // Full-resolution pass as full-width strips, in order from the top.
+    queueScan(f, ref) {
+        const S = Math.max(4, Math.floor(f.H / 64));
+        f.scanStrip = S;
+        f.scanY = 0;
+        for (let y0 = 0; y0 < f.H; y0 += S) {
+            f.queue.push(this.task(f, ref, 0, y0, f.W, Math.min(S, f.H - y0), 0, "scan"));
+        }
+        f.tasksTotal = f.queue.length;
+        this.drawScanline(f);
+        this.dispatch();
+    }
+
+    drawScanline(f) {
+        if (f.scanY >= f.H) return;
+        const ctx = f.slot.ctx;
+        ctx.fillStyle = this.colorizer.settings.color;
+        ctx.fillRect(0, f.scanY, f.W, Math.min(f.scanStrip, f.H - f.scanY));
+    }
+
+    // Reveal finished strips in order; the band moves to the next one.
+    revealScan(f, t) {
+        f.scanDone.set(t.y0, t);
+        while (f.scanDone.has(f.scanY)) {
+            const s = f.scanDone.get(f.scanY);
+            f.scanDone.delete(f.scanY);
+            f.slot.ctx.clearRect(0, s.y0, f.W, s.th);
+            this.paintRect(f, 0, s.y0, f.W, s.th);
+            f.scanY += s.th;
+        }
+        this.drawScanline(f);
     }
 
     dispatch() {
@@ -361,7 +446,6 @@ export class Renderer {
         while (f && this.idle.length && f.qhead < f.queue.length) {
             const task = f.queue[f.qhead++];
             const w = this.idle.pop();
-            if (task.scan) this.scanTo(f, task.y0);
             if (task.refId != null && !w.refs.has(task.refId)) {
                 const ref = this.refs.get(task.refId);
                 w.postMessage({ type: "setRef", id: ref.id, orbit: ref.orbit });
@@ -431,19 +515,8 @@ export class Renderer {
                 }
             }
         }
-        if (t.scan) f.slot.ctx.clearRect(t.x0, t.y0, t.tw, t.th);
-        this.paintRect(f, t.x0, t.y0, t.tw, t.th);
-        this.requestDraw();
-    }
-
-    // Scanline: fill the tile row starting at y0 with the accent color.
-    scanTo(f, y0) {
-        const row = y0 / TILE;
-        if (row <= f.scanRow) return;
-        f.scanRow = row;
-        const ctx = f.slot.ctx;
-        ctx.fillStyle = this.colorizer.settings.color;
-        ctx.fillRect(0, y0, f.W, Math.min(TILE, f.H - y0));
+        if (t.mode === "scan") this.revealScan(f, t);
+        else this.paintRect(f, t.x0, t.y0, t.tw, t.th);
         this.requestDraw();
     }
 
