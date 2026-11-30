@@ -10,6 +10,7 @@ export default defineConfig({
     },
     site: 'https://mandel.page',
     base: '/',
+    devToolbar: { enabled: false },
     server: {
         host: '0.0.0.0'
     },

@@ -39,19 +39,19 @@ def wait_done(page, timeout=60):
     page.wait_for_timeout(150)
     while time.time() - t0 < timeout:
         state = page.evaluate(
-            "() => [document.querySelector('#progress div').style.opacity, document.querySelector('#phaseOut').textContent]"
+            "() => [!!(mandel.renderer.frame && mandel.renderer.frame.done && !mandel.renderer.needsFrame), mandel.renderer.status.error]"
         )
-        if state[0] == "0":
-            return time.time() - t0
-        if state[1].startswith("⚠"):
+        if state[1]:
             raise RuntimeError(state[1])
+        if state[0]:
+            return time.time() - t0
         page.wait_for_timeout(100)
     raise TimeoutError("render did not finish")
 
 
 def readout(page):
     return page.evaluate(
-        "() => [...document.querySelectorAll('#readout span')].map(s => s.textContent).join(' | ')"
+        "() => ['#zoomOut', '#iterOut', '#phaseOut'].map(q => document.querySelector(q).textContent).join(' | ')"
     )
 
 
@@ -109,15 +109,15 @@ def run():
         page.reload()
         wait_done(page)
         before = readout(page)
-        page.mouse.move(800, 300)
+        page.mouse.move(400, 500)  # clear of the Julia window (top right)
         for _ in range(10):
             page.mouse.wheel(0, -200)
             page.wait_for_timeout(16)
         page.mouse.down()
-        page.mouse.move(600, 400, steps=10)
+        page.mouse.move(300, 600, steps=10)
         page.mouse.up()
         wait_done(page)
-        check("wheel zoom changes zoom", readout(page).split(" ")[0] != before.split(" ")[0], readout(page))
+        check("wheel zoom changes zoom", readout(page).split(" ")[1] != before.split(" ")[1], readout(page))
         shot(page, "desktop-after-wheel")
 
         check("no console errors (desktop)", not errors, "; ".join(errors[:3]))
@@ -144,7 +144,7 @@ def run():
                 {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]},
             )
 
-        z0 = readout(page).split(" ")[0]
+        z0 = readout(page).split(" ")[1]
         # pinch out around (195, 420) while also moving: zoom + pan at once
         touch("touchStart", [(170, 420), (220, 420)])
         for k in range(1, 21):
@@ -158,7 +158,7 @@ def run():
             page.wait_for_timeout(16)
         touch("touchEnd", [])
         wait_done(page)
-        z1 = readout(page).split(" ")[0]
+        z1 = readout(page).split(" ")[1]
         check("pinch zooms in", z0 != z1, f"{z0} -> {z1}")
         shot(page, "phone-after-pinch")
 
@@ -169,7 +169,7 @@ def run():
             page.wait_for_timeout(80)
         page.wait_for_timeout(400)
         wait_done(page)
-        z2 = readout(page).split(" ")[0]
+        z2 = readout(page).split(" ")[1]
         check("double tap zooms", z2 != z1, f"{z1} -> {z2}")
 
         # open Julia sheet via toolbar

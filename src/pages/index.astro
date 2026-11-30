@@ -6,122 +6,103 @@ import "./style.css";
 
 <Layout>
     <div id="app">
-        <canvas id="view" aria-label="Mandelbrot set. Drag to pan, pinch or scroll to zoom, double tap to zoom in."></canvas>
-        <div id="progress" aria-hidden="true"><div></div></div>
+        <div id="statusBar" class="statusBar">
+            <div id="status">
+                <span id="phaseOut"></span>
+                <span id="zoomOut"></span>
+                <span id="iterOut"></span>
+                <span id="cursorOut" class="wide"></span>
+            </div>
 
-        <div id="juliaMarker" hidden aria-label="Julia point, drag to move">
-            <svg viewBox="0 0 44 44" aria-hidden="true">
-                <circle cx="22" cy="22" r="9" />
-                <path d="M22 4v10M22 30v10M4 22h10M30 22h10" />
-            </svg>
+            <nav class="right">
+                <button id="btnHome" class="toggleBtn" type="button" title="Reset view (0)">Home</button>
+                <span class="sep">|</span>
+                <button id="btnShare" class="toggleBtn" type="button" title="Copy link to this location">Share</button>
+                <span class="sep">|</span>
+                <button id="btnSettings" class="toggleBtn" type="button" title="Options (S)" aria-pressed="false">Options</button>
+                <span class="sep">|</span>
+                <button id="btnJulia" class="toggleBtn" type="button" title="Julia set (J)" aria-pressed="false">Julia set</button>
+                <span class="sep wide">|</span>
+                <a class="link accent wide" href="https://gerhard.page">Built by Gerhard</a>
+                <span class="sep">|</span>
+                <button id="btnInfo" class="toggleBtn" type="button" title="About (I)" aria-pressed="false">?</button>
+            </nav>
         </div>
 
-        <header id="hud">
-            <div id="readout">
-                <span id="zoomOut">1×</span>
-                <span id="iterOut"></span>
-                <span id="phaseOut"></span>
-            </div>
-            <nav id="toolbar">
-                <button id="btnHome" type="button" title="Reset view (0)">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10" /></svg>
-                    <span>Home</span>
-                </button>
-                <button id="btnJulia" type="button" title="Julia set (J)" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12m-2 0a2 2 0 1 0 4 0a4 4 0 1 0-8 0a6 6 0 1 0 12 0a8 8 0 1 0-16 0" /></svg>
-                    <span>Julia</span>
-                </button>
-                <button id="btnSettings" type="button" title="Settings (S)" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
-                    <span>Settings</span>
-                </button>
-                <button id="btnShare" type="button" title="Copy link to this location">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1" /></svg>
-                    <span>Share</span>
-                </button>
-                <button id="btnInfo" type="button" title="About (I)" aria-pressed="false">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg>
-                    <span>About</span>
-                </button>
-            </nav>
-        </header>
+        <div id="canvasWrapper">
+            <canvas id="view" aria-label="Mandelbrot set. Drag to pan, pinch or scroll to zoom, double tap to zoom in."></canvas>
 
-        <section id="settings" class="panel" hidden aria-label="Settings">
-            <header>
-                <h2>Settings</h2>
-                <button class="close" type="button" aria-label="Close">×</button>
+            <div id="juliaMarker" class="cursorWidget accent" hidden aria-label="Julia point, drag to move">
+                <div class="ver"><div class="line"></div><div class="line"></div></div>
+                <div class="hor"><div class="line"></div><div class="line"></div></div>
+            </div>
+
+            <section id="info" hidden aria-label="About">
+                <button class="exit close accent" type="button" aria-label="Close">x</button>
+                <article class="feed">
+                    <Content />
+                    <p class="me">- written &amp; built by <a href="https://gerhard.page">Gerhard</a> -</p>
+                </article>
+            </section>
+        </div>
+
+        <section id="settings" class="appWindow" hidden aria-label="Options">
+            <header class="appHeader">
+                <span class="appTitle">Options</span>
+                <button class="appMinimize close accent" type="button" aria-label="Minimize">─</button>
             </header>
-            <div class="body">
-                <label class="row">
-                    <span>Color</span>
-                    <input type="color" id="color" value="#00ffff" />
-                </label>
+            <div class="appBody">
                 <div class="row">
-                    <span>Style</span>
-                    <div class="segmented" role="radiogroup">
-                        <label><input type="radio" name="style" value="glow" checked /><span>Glow</span></label>
-                        <label><input type="radio" name="style" value="bands" /><span>Bands</span></label>
-                    </div>
+                    <label>Color <input type="color" id="color" value="#00ffff" /></label>
+                    <label>Fill interior <input type="checkbox" id="fill" /></label>
                 </div>
-                <label class="row">
-                    <span>Glow</span>
-                    <input type="range" id="glow" min="0" max="100" value="55" />
-                </label>
-                <label class="row">
-                    <span>Fill interior</span>
-                    <input type="checkbox" id="fill" />
-                </label>
                 <div class="row">
-                    <span>Iterations</span>
-                    <div class="inline">
-                        <label class="check"><input type="checkbox" id="autoIter" checked /><span>Auto</span></label>
-                        <input type="number" id="iterations" min="1" max="4000000" step="1" value="1000" inputmode="numeric" />
-                    </div>
+                    <label><input type="radio" name="style" value="glow" checked /> glow</label>
+                    <label><input type="radio" name="style" value="bands" /> bands</label>
                 </div>
-                <label class="row">
-                    <span>Resolution</span>
-                    <select id="quality">
-                        <option value="native">Sharp (device pixels)</option>
-                        <option value="1">Standard</option>
-                        <option value="0.5">Fast</option>
-                    </select>
-                </label>
-                <p id="engineInfo" class="muted"></p>
+                <div class="row">
+                    <label>Glow <input type="range" id="glow" min="0" max="100" value="55" /></label>
+                </div>
+                <div class="row">
+                    <label>auto <input type="checkbox" id="autoIter" checked /></label>
+                    <label>Iterations <input class="accent" type="number" id="iterations" min="1" max="4000000" step="1" value="1000" inputmode="numeric" /></label>
+                </div>
+                <div class="row">
+                    <label>Resolution
+                        <select id="quality" class="accent">
+                            <option value="native">sharp</option>
+                            <option value="1">standard</option>
+                            <option value="0.5">fast</option>
+                        </select>
+                    </label>
+                </div>
+                <div id="engineInfo" class="muted"></div>
             </div>
         </section>
 
-        <section id="julia" class="panel" hidden aria-label="Julia set">
-            <header>
-                <h2>Julia set</h2>
-                <button class="close" type="button" aria-label="Close">×</button>
+        <section id="julia" class="appWindow" hidden aria-label="Julia set">
+            <header class="appHeader">
+                <span class="appTitle">Julia set</span>
+                <button class="appMinimize close accent" type="button" aria-label="Minimize">─</button>
             </header>
-            <div class="juliaWrap"><canvas id="juliaCanvas"></canvas></div>
-            <div class="body">
-                <p id="juliaC" class="mono"></p>
-                <div class="row">
-                    <span>Iterations</span>
-                    <div class="inline">
-                        <label class="check"><input type="checkbox" id="juliaAuto" checked /><span>Auto</span></label>
-                        <input type="number" id="juliaIter" min="1" max="50000" step="1" value="500" inputmode="numeric" />
+            <div class="appBody">
+                <div class="juliaWrap"><canvas id="juliaCanvas"></canvas></div>
+                <div class="juliaStatus">
+                    <div class="row">
+                        <div id="juliaC"></div>
+                        <button type="button" id="juliaCenter" class="btn accent" title="Move the point to the screen center">get cursor</button>
+                    </div>
+                    <div class="row">
+                        <label>auto <input type="checkbox" id="juliaAuto" checked /></label>
+                        <label>Iterations <input class="accent" type="number" id="juliaIter" min="1" max="50000" step="1" value="500" inputmode="numeric" /></label>
+                        <button type="button" id="juliaReset" class="btn accent">reset view</button>
                     </div>
                 </div>
-                <div class="row buttons">
-                    <button type="button" id="juliaCenter" class="btn">Point at screen center</button>
-                    <button type="button" id="juliaReset" class="btn">Reset Julia view</button>
-                </div>
-                <p class="muted">Drag the crosshair or tap the main view to pick the point.</p>
+                <div id="juliaResizeHandle" class="resizeHandle accent"></div>
             </div>
         </section>
 
-        <section id="info" hidden aria-label="About">
-            <button class="close" type="button" aria-label="Close">×</button>
-            <article class="feed">
-                <Content />
-                <p class="me">- written &amp; built by <a href="https://gerhard.page">Gerhard</a> -</p>
-            </article>
-        </section>
-
-        <div id="toast" role="status" aria-live="polite"></div>
+        <div id="toast" class="accent" role="status" aria-live="polite"></div>
     </div>
 </Layout>
 

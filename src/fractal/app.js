@@ -108,25 +108,35 @@ changed();
 // ---------------- status ----------------
 
 const zoomOut = $("#zoomOut"), iterOut = $("#iterOut"), phaseOut = $("#phaseOut");
-const progressBar = $("#progress div");
+const cursorOut = $("#cursorOut");
 const engineInfo = $("#engineInfo");
 
 function showStatus(s) {
-    zoomOut.textContent = `${formatZoom(view.zoomLog2)}×`;
-    iterOut.textContent = s.maxIter ? `${s.maxIter.toLocaleString("en-US")} iter` : "";
-    const busy = s.phase !== "done";
+    zoomOut.textContent = `zoom: ${formatZoom(view.zoomLog2)}x`;
+    iterOut.textContent = s.maxIter ? `iter: ${s.maxIter.toLocaleString("en-US")}` : "";
     let phase = "";
-    if (s.error) phase = "⚠ " + s.error;
+    if (s.error) phase = `error: ${s.error}`;
     else if (s.phase === "reference") phase = `reference ${Math.round(s.progress * 100)}%`;
-    else if (busy && s.phase !== "starting") phase = s.phase;
+    else if (s.phase === "done") phase = "idle";
+    else if (s.phase !== "starting") phase = s.phase;
     phaseOut.textContent = phase;
-    progressBar.style.width = `${Math.round((busy ? s.progress : 1) * 100)}%`;
-    progressBar.style.opacity = busy ? "1" : "0";
     if (settings.autoIter && s.maxIter && document.activeElement !== iterInput) iterInput.value = s.maxIter;
     engineInfo.textContent = s.bits
         ? `Perturbation · ${s.bits.toLocaleString("en-US")}-bit reference${s.refs > 1 ? ` · ${s.refs} references` : ""}${s.ms != null ? ` · ${(s.ms / 1000).toFixed(2)} s` : ""}`
         : `Direct double precision${s.ms != null ? ` · ${(s.ms / 1000).toFixed(2)} s` : ""}`;
 }
+
+function formatComplex(x, y) {
+    return `${x.toFixed(16)} ${y < 0 ? "-" : "+"} ${Math.abs(y).toFixed(16)}i`;
+}
+
+canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const r = canvas.getBoundingClientRect();
+    const pt = view.pointAt((e.clientX - r.left - cssW / 2) * dpr, (e.clientY - r.top - cssH / 2) * dpr, renderer.minDim);
+    cursorOut.textContent = `cursor: ${formatComplex(fixedToDouble(pt.x, pt.P), fixedToDouble(pt.y, pt.P))}`;
+});
+canvas.addEventListener("pointerleave", () => { cursorOut.textContent = ""; });
 
 // ---------------- panels ----------------
 
@@ -139,9 +149,11 @@ const isPhone = () => window.matchMedia("(max-width: 720px)").matches;
 
 function setPanel(name, open) {
     const p = panels[name];
-    if (open && (isPhone() || name === "info")) {
-        // phones: one sheet at a time
-        for (const other of Object.keys(panels)) if (other !== name) setPanel(other, false);
+    if (open) {
+        // About covers everything; phones show one window at a time
+        for (const other of Object.keys(panels)) {
+            if (other !== name && (isPhone() || name === "info" || other === "info")) setPanel(other, false);
+        }
     }
     p.el.hidden = !open;
     p.btn.setAttribute("aria-pressed", String(open));
@@ -159,6 +171,47 @@ for (const [name, p] of Object.entries(panels)) {
     p.btn.addEventListener("click", () => setPanel(name, p.el.hidden));
     p.el.querySelector(".close").addEventListener("click", () => setPanel(name, false));
 }
+
+// Windows move by their header and the Julia window resizes from its corner
+// (desktop only; on phones they are docked to the bottom).
+function dragWithPointer(handle, onMove) {
+    handle.addEventListener("pointerdown", (e) => {
+        if (isPhone() || e.button !== 0 || e.target.closest("button")) return;
+        e.preventDefault();
+        handle.setPointerCapture(e.pointerId);
+        const start = onMove.begin();
+        const x0 = e.clientX, y0 = e.clientY;
+        const move = (ev) => onMove(start, ev.clientX - x0, ev.clientY - y0);
+        const up = () => {
+            handle.removeEventListener("pointermove", move);
+            handle.removeEventListener("pointerup", up);
+            handle.removeEventListener("pointercancel", up);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+        handle.addEventListener("pointercancel", up);
+    });
+}
+
+for (const p of [panels.settings, panels.julia]) {
+    const el = p.el;
+    const moveWindow = (r, dx, dy) => {
+        const x = Math.max(0, Math.min(window.innerWidth - 60, r.left + dx));
+        const y = Math.max(0, Math.min(window.innerHeight - 40, r.top + dy));
+        el.style.left = `${x}px`;
+        el.style.top = `${y}px`;
+        el.style.right = "auto";
+    };
+    moveWindow.begin = () => el.getBoundingClientRect();
+    dragWithPointer(el.querySelector(".appHeader"), moveWindow);
+}
+
+const resizeJulia = (r, dx, dy) => {
+    panels.julia.el.style.width = `${Math.max(300, r.width + dx)}px`;
+    panels.julia.el.style.height = `${Math.max(260, r.height + dy)}px`;
+};
+resizeJulia.begin = () => panels.julia.el.getBoundingClientRect();
+dragWithPointer($("#juliaResizeHandle"), resizeJulia);
 
 $("#btnHome").addEventListener("click", () => {
     view = View.home();
@@ -258,8 +311,7 @@ function setJuliaPoint(pt) {
     juliaPoint = pt;
     const x = fixedToDouble(pt.x, pt.P), y = fixedToDouble(pt.y, pt.P);
     julia.setC(x, y);
-    const sign = y < 0 ? "−" : "+";
-    $("#juliaC").textContent = `c = ${x.toPrecision(15)} ${sign} ${Math.abs(y).toPrecision(15)}i`;
+    $("#juliaC").textContent = formatComplex(x, y);
     positionMarker();
 }
 

@@ -6,7 +6,9 @@
 //      doubles). An existing one is reused while it is precise enough and
 //      near; otherwise a new one is computed, preferably at the deepest point
 //      of the previous image.
-//   3. Render all tiles at levels 16px -> 4px -> 1px blocks, center first.
+//   3. Render all tiles at levels 16px -> 4px blocks, center first, then
+//      the full-resolution pass top to bottom behind a scanline: each tile
+//      row is filled with the accent color when work on it starts.
 //   4. Fix glitches (pixels the reference could not serve) with extra
 //      references, and - in auto mode - double the iteration limit while
 //      pixels are still unresolved (neither escaped nor proven interior),
@@ -238,7 +240,7 @@ export class Renderer {
             ty: Math.ceil(H / TILE),
             queue: [], qhead: 0, inflight: 0, done: false, stale: false,
             primary: null, refs: [], refOffsets: new Map(),
-            glitchRefs: 0, escalations: 0,
+            glitchRefs: 0, escalations: 0, scanRow: -1,
             t0: performance.now(), ms: 0,
         };
         if (prev) {
@@ -332,13 +334,14 @@ export class Renderer {
         const cMaxLog2 = ref ? Math.log2(Math.hypot(f.W, f.H) + Math.hypot(r.ox, r.oy) + 2) + f.pxLog2 : null;
         for (const level of levels) {
             const step = 1 << level;
-            for (const t of tiles) {
+            const scan = mode === "all" && level === 0;
+            for (const t of scan ? [...tiles].sort((a, b) => a - b) : tiles) {
                 const x0 = (t % f.tx) * TILE;
                 const y0 = ((t / f.tx) | 0) * TILE;
                 const tw = Math.min(TILE, f.W - x0);
                 const th = Math.min(TILE, f.H - y0);
                 f.queue.push({
-                    gen: f.gen, x0, y0, tw, th, level, mode,
+                    gen: f.gen, x0, y0, tw, th, level, mode, scan,
                     refId: ref ? ref.id : null, refX: c.x, refY: c.y,
                     w: Math.ceil(tw / step), h: Math.ceil(th / step),
                     // engine wants offsets from the reference with imaginary up
@@ -358,6 +361,7 @@ export class Renderer {
         while (f && this.idle.length && f.qhead < f.queue.length) {
             const task = f.queue[f.qhead++];
             const w = this.idle.pop();
+            if (task.scan) this.scanTo(f, task.y0);
             if (task.refId != null && !w.refs.has(task.refId)) {
                 const ref = this.refs.get(task.refId);
                 w.postMessage({ type: "setRef", id: ref.id, orbit: ref.orbit });
@@ -427,7 +431,19 @@ export class Renderer {
                 }
             }
         }
+        if (t.scan) f.slot.ctx.clearRect(t.x0, t.y0, t.tw, t.th);
         this.paintRect(f, t.x0, t.y0, t.tw, t.th);
+        this.requestDraw();
+    }
+
+    // Scanline: fill the tile row starting at y0 with the accent color.
+    scanTo(f, y0) {
+        const row = y0 / TILE;
+        if (row <= f.scanRow) return;
+        f.scanRow = row;
+        const ctx = f.slot.ctx;
+        ctx.fillStyle = this.colorizer.settings.color;
+        ctx.fillRect(0, y0, f.W, Math.min(TILE, f.H - y0));
         this.requestDraw();
     }
 
