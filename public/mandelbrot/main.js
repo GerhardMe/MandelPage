@@ -23,8 +23,7 @@ function loop() {
     }
 
     if (cursorScreenX != null && cursorScreenY != null) {
-        const world = screenToWorld(cursorScreenX, cursorScreenY);
-        setCursorStatus(world.cx, world.cy);
+        setCursorStatus(screenToWorldExact(cursorScreenX, cursorScreenY));
     }
 
     updateJuliaCursorScreenPosition();
@@ -47,13 +46,12 @@ function init() {
     setupJuliaPanel();
     setupJuliaCursorDrag();
 
-    const view = getCurrentView();
     if (HAS_JULIA_START) {
         juliaCursorWorldX = JULIA_CURSOR_START_RE;
         juliaCursorWorldY = JULIA_CURSOR_START_IM;
     } else {
-        juliaCursorWorldX = view.cx;
-        juliaCursorWorldY = view.cy;
+        juliaCursorWorldX = centerX;
+        juliaCursorWorldY = centerY;
     }
     updateJuliaCursorScreenPosition();
     updateJuliaFromCursor();

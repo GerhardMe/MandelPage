@@ -2,6 +2,9 @@
 // ------------------ Julia cursor state (world-anchored) ------------------
 let juliaCursorWorldX = null;
 let juliaCursorWorldY = null;
+// exact position (set when placed on the Mandelbrot view), keeps the
+// cursor anchored at deep zoom where the doubles are too coarse
+let juliaCursorExact = null;
 let juliaCursorDragging = false;
 const JULIA_CURSOR_START_RE = -0.5125324324513248126471961823490;
 const JULIA_CURSOR_START_IM = -0.5213923730185231986589371987689;
@@ -211,7 +214,7 @@ function updateJuliaCursorScreenPosition() {
     if (juliaBox && juliaBox.classList.contains("minimized")) return;
     if (juliaBox && juliaBox.style.display === "none") return;
     if (window.innerWidth < 768) return;
-    const { sx, sy } = worldToScreen(juliaCursorWorldX, juliaCursorWorldY);
+    const { sx, sy } = worldToScreen(juliaCursorWorldX, juliaCursorWorldY, juliaCursorExact);
     juliaCursorEl.style.display = "block";
     juliaCursorEl.style.transform =
         `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
@@ -232,6 +235,7 @@ function setJuliaCursorFromClient(clientX, clientY) {
     const world = screenToWorld(sx, sy);
     juliaCursorWorldX = world.cx;
     juliaCursorWorldY = world.cy;
+    juliaCursorExact = world.exact;
     updateJuliaCursorScreenPosition();
     updateJuliaFromCursor();
 }

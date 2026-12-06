@@ -17,6 +17,7 @@ const juliaGlow = document.getElementById("juliaGlow");
 const relativeJulia = document.getElementById("relativeJulia");
 const juliaIterations = document.getElementById("juliaIterations");
 const mandelIterations = document.getElementById("mandelIterations");
+const autoIter = document.getElementById("autoIter");
 const getCursor = document.getElementById("get");
 const juliaNorm = document.getElementById("normalize-julia");
 const mandelNorm = document.getElementById("normalize-mandel");
@@ -83,17 +84,26 @@ function setRenderStatus(msg) {
     updateStatus();
 }
 
+// "1234.567x" for small zooms, "1.23e45x" beyond (any depth).
+function formatZoom(zLog2) {
+    const l10 = zLog2 * Math.log10(2);
+    if (l10 < 6) return (2 ** zLog2).toFixed(3);
+    const e = Math.floor(l10);
+    return `${(10 ** (l10 - e)).toFixed(2)}e${e}`;
+}
+
 function setZoomStatus() {
-    const effectiveZoom = zoom * (viewScale || 1);
-    status.zoom = `zoom: ${effectiveZoom.toFixed(3)}x`;
+    status.zoom = `zoom: ${formatZoom(zoomLog2 + Math.log2(viewScale || 1))}x`;
     updateStatus();
 }
 
-function setCursorStatus(cx, cy) {
-    if (cx == null || cy == null) return;
-    const re = cx.toFixed(decimal);
-    const imAbs = Math.abs(cy).toFixed(decimal);
-    const sign = cy >= 0 ? "-" : "+";
+// Exact cursor coordinate, with more decimals once the zoom needs them.
+function setCursorStatus(pt) {
+    if (!pt) return;
+    const digits = Math.max(decimal, Math.ceil(-cssPixelLog2() * Math.log10(2)) + 3);
+    const re = fixedToDecimal(pt.x, pt.P, digits);
+    const imAbs = fixedToDecimal(pt.y < 0n ? -pt.y : pt.y, pt.P, digits);
+    const sign = pt.y >= 0n ? "-" : "+";
     status.cursor = `cursor: ${re} ${sign} ${imAbs}i`;
     updateStatus();
 }
@@ -480,8 +490,15 @@ if (mandelNorm) {
 
 if (mandelIterations) {
     mandelIterations.addEventListener("change", () => {
-        markInteraction();     // cancels current job + resets stages
-        requestFullRender();   // restarts pipeline
+        // typing a number switches to manual iterations
+        if (autoIter) autoIter.checked = false;
+        restartRender();
+    });
+}
+
+if (autoIter) {
+    autoIter.addEventListener("change", () => {
+        restartRender();
     });
 }
 

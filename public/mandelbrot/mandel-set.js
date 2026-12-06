@@ -31,8 +31,8 @@ let pinchStartDist = 0;
 let pinchStartScale = 1;
 let pinchAnchorScreenX = 0;
 let pinchAnchorScreenY = 0;
-let pinchAnchorWorldX = 0;
-let pinchAnchorWorldY = 0;
+let pinchAnchorBaseX = 0;
+let pinchAnchorBaseY = 0;
 // cursor (for status bar)
 let cursorScreenX = null;
 let cursorScreenY = null;
@@ -56,10 +56,45 @@ function requestFullRender() {
     stagePending = true;
     setErrorStatus("");
 }
-function getMandelMaxIter() {
+// Cancel the current render and start over (settings changed, view didn't).
+function restartRender() {
+    if (workerReady && currentJobId != null) {
+        worker.postMessage({ type: "cancel", jobId: currentJobId });
+    }
+    currentJobId = null;
+    jobInFlight = false;
+    requestFullRender();
+}
+// ------------------ automatic iteration depth ------------------
+// In auto mode a render starts from an estimate based on the zoom (and the
+// depth the previous view settled on); on the coarse first stage the worker
+// doubles it while too many pixels run out of iterations. The later stages
+// reuse that depth, and the color range found on the first stage.
+const ITER_CAP = 4000000;
+let autoIterState = { iter: 0, zoomLog2: 0 };
+let colorLo = 0;
+let colorRange = 200;
+let stageMaxIter = 200; // limit used for the stages of the current view
+function isAutoIter() {
+    return !autoIter || autoIter.checked;
+}
+function getManualMaxIter() {
     const v = mandelIterations ? Number(mandelIterations.value) : 200;
-    const it = Number.isFinite(v) ? (v | 0) : 200;
-    return it > 0 ? it : 200;
+    const it = Number.isFinite(v) ? Math.round(v) : 200;
+    return it > 0 ? Math.min(ITER_CAP, it) : 200;
+}
+function chooseMaxIter(zLog2) {
+    if (!isAutoIter()) return getManualMaxIter();
+    const base = Math.round(256 + 12 * Math.max(0, zLog2));
+    // start below the last view's depth: the preview deepens cheaply
+    let carry = autoIterState.iter / 4;
+    if (zLog2 < autoIterState.zoomLog2) carry *= 0.5 ** ((autoIterState.zoomLog2 - zLog2) / 8);
+    return Math.min(ITER_CAP, Math.max(base, Math.round(carry)));
+}
+function showMaxIter(n) {
+    if (isAutoIter() && mandelIterations && document.activeElement !== mandelIterations) {
+        mandelIterations.value = n;
+    }
 }
 // ------------------ canvas pointer / touch ------------------
 canvas.addEventListener("pointerdown", (e) => {
@@ -82,9 +117,9 @@ canvas.addEventListener("pointerdown", (e) => {
         const syMid = (pts[0].y + pts[1].y) / 2 - rect.top;
         pinchAnchorScreenX = sxMid;
         pinchAnchorScreenY = syMid;
-        const world = screenToWorld(sxMid, syMid);
-        pinchAnchorWorldX = world.cx;
-        pinchAnchorWorldY = world.cy;
+        const anchor = screenToBase(sxMid, syMid);
+        pinchAnchorBaseX = anchor.bx;
+        pinchAnchorBaseY = anchor.by;
         // Don't call markInteraction here - wait until actual pinch movement
         return;
     }
@@ -121,9 +156,9 @@ canvas.addEventListener("pointermove", (e) => {
         }
 
         viewScale = pinchStartScale * zoomFactor;
-        lockWorldPointToScreen(
-            pinchAnchorWorldX,
-            pinchAnchorWorldY,
+        lockBasePointToScreen(
+            pinchAnchorBaseX,
+            pinchAnchorBaseY,
             pinchAnchorScreenX,
             pinchAnchorScreenY,
         );
@@ -189,10 +224,10 @@ function handleWheel(e) {
     const sy = e.clientY - rect.top;
     cursorScreenX = sx;
     cursorScreenY = sy;
-    const worldBefore = screenToWorld(sx, sy);
+    const anchor = screenToBase(sx, sy);
     const zoomFactor = Math.exp(-e.deltaY * 0.001);
     viewScale = (viewScale || 1) * zoomFactor;
-    lockWorldPointToScreen(worldBefore.cx, worldBefore.cy, sx, sy);
+    lockBasePointToScreen(anchor.bx, anchor.by, sx, sy);
     setZoomStatus();
     redrawFromBase();
     markInteraction();
@@ -212,20 +247,32 @@ function startWorkerJob(stageIndex) {
     const jobId = nextJobId++;
     currentJobId = jobId;
     jobInFlight = true;
-    const view = getCurrentView();
     const fillSnap = fillInterior | 0;
-    const maxIter = getMandelMaxIter();
+    const auto = isAutoIter();
+    // stage 1 settles depth and color range, later stages reuse them
+    if (stageIndex === 0) stageMaxIter = chooseMaxIter(zoomLog2);
+    const maxIter = stageMaxIter;
+    if (!auto) {
+        colorLo = 0;
+        colorRange = maxIter;
+    }
+    showMaxIter(maxIter);
     worker.postMessage({
         type: "render",
         jobId,
         fbW,
         fbH,
-        cx: view.cx,
-        cy: view.cy,
-        zoom: view.zoom,
+        cx: centerXFix,
+        cy: centerYFix,
+        P: centerP,
+        pxLog2: devicePixelLog2(),
         scale,
         fillInterior: fillSnap,
         maxIter,
+        auto: auto && stageIndex === 0,
+        computeRange: auto && stageIndex === 0,
+        lo: colorLo,
+        range: colorRange,
     });
     setRenderStatus(window.innerWidth < 768 ? ""
         : `render: stage ${stageIndex + 1}/${STAGES.length} scale=${scale} iter=${maxIter}`,
@@ -282,13 +329,20 @@ function handleWorkerFrame(msg) {
     }
     jobInFlight = false;
     const view = getCurrentView();
+    if (msg.maxIter) {
+        stageMaxIter = msg.maxIter;
+        showMaxIter(stageMaxIter);
+        if (isAutoIter()) autoIterState = { iter: stageMaxIter, zoomLog2 };
+    }
+    if (isAutoIter() && msg.range) {
+        colorLo = msg.lo;
+        colorRange = msg.range;
+    }
     lastGray = gray instanceof Uint8Array ? new Uint8Array(gray) : new Uint8Array(gray);
     lastFbW = fbW;
     lastFbH = fbH;
     redrawFullColored(lastGray, fbW, fbH);
-    centerX = view.cx;
-    centerY = view.cy;
-    zoom = view.zoom;
+    setCenterExact(view.x, view.y, view.P, view.zoomLog2);
     viewScale = 1;
     viewOffsetX = 0;
     viewOffsetY = 0;
@@ -302,7 +356,7 @@ function handleWorkerFrame(msg) {
     } else {
         const nextScale = STAGES[currentStage].scale;
         setRenderStatus(window.innerWidth < 768 ? ""
-            : `render: stage ${currentStage + 1}/${STAGES.length} scale=${nextScale}`,
+            : `render: stage ${currentStage + 1}/${STAGES.length} scale=${nextScale} iter=${stageMaxIter}`,
         );
     }
 }
@@ -326,8 +380,22 @@ function initWorker() {
             case "frame":
                 handleWorkerFrame(msg);
                 break;
+            case "deepen":
+                if (msg.jobId === currentJobId) {
+                    showMaxIter(msg.maxIter);
+                    setRenderStatus(window.innerWidth < 768 ? ""
+                        : `render: stage ${currentStage + 1}/${STAGES.length} deepening iter=${msg.maxIter}`,
+                    );
+                }
+                break;
             case "error":
                 setErrorStatus(msg.message || "worker error");
+                if (msg.jobId != null && msg.jobId === currentJobId) {
+                    jobInFlight = false;
+                    currentJobId = null;
+                    currentStage = -1;
+                    stagePending = false;
+                }
                 break;
         }
     };

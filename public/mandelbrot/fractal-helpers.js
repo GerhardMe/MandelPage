@@ -1,5 +1,12 @@
 "use strict";
 // ------------------ world / framebuffer ------------------
+// The view center is kept exactly, as BigInt fixed point with centerP
+// fraction bits, and the zoom as log2, so zooming has no depth limit.
+// centerX / centerY / zoom are double approximations for display.
+let centerP = 64;
+let centerXFix = doubleToFixed(-0.75, centerP);
+let centerYFix = 0n;
+let zoomLog2 = 0;
 let centerX = -0.75;
 let centerY = 0.0;
 let zoom = 1.0;
@@ -26,86 +33,72 @@ let viewOffsetY = 0;
 // device pixel ratio for crisp rendering on high-DPI screens (capped at 2 for perf)
 let canvasDpr = 1;
 // ------------------ helpers ------------------
-function worldParamsFor(cX, cY, z) {
-    if (!fullW || !fullH) {
-        return {
-            worldWidth: 0,
-            worldHeight: 0,
-            worldX0: cX,
-            worldY0: cY,
-        };
-    }
-    const zSafe = z > 0 ? z : 1;
-    const minDim = Math.min(fullW, fullH);
-    const basePixelSize = 4.0 / minDim;
-    const pixelSize = basePixelSize / zSafe;
-    const worldWidth = pixelSize * fullW;
-    const worldHeight = pixelSize * fullH;
-    const worldX0 = cX - worldWidth / 2;
-    const worldY0 = cY - worldHeight / 2;
-    return { worldWidth, worldHeight, worldX0, worldY0 };
+// log2 of the size of one CSS pixel of the base image in the complex plane
+// (4 units across the shorter side at zoom 1).
+function cssPixelLog2(zLog2 = zoomLog2) {
+    return Math.log2(4 / Math.max(1, Math.min(fullW, fullH))) - zLog2;
+}
+// log2 of the size of one framebuffer (device) pixel.
+function devicePixelLog2(zLog2 = zoomLog2) {
+    return Math.log2(4 / Math.max(1, Math.min(canvas.width, canvas.height))) - zLog2;
+}
+function setCenterExact(x, y, P, zLog2) {
+    // keep enough fraction bits to address pixels at this zoom
+    const newP = fixedBitsFor(devicePixelLog2(zLog2));
+    centerXFix = rescale(x, P, newP);
+    centerYFix = rescale(y, P, newP);
+    centerP = newP;
+    zoomLog2 = zLog2;
+    centerX = fixedToDouble(centerXFix, centerP);
+    centerY = fixedToDouble(centerYFix, centerP);
+    zoom = 2 ** zoomLog2;
+}
+// screen (CSS px, canvas-relative) -> base image pixel
+function screenToBase(sx, sy) {
+    const s = viewScale || 1;
+    return { bx: (sx - viewOffsetX) / s, by: (sy - viewOffsetY) / s };
+}
+// Exact complex coordinate of a screen point: { x, y, P }.
+function screenToWorldExact(sx, sy) {
+    const { bx, by } = screenToBase(sx, sy);
+    // a little more precision than the current pixels need, for zooming in
+    const P = centerP + 32;
+    const bits = cssPixelLog2() + P;
+    return {
+        x: rescale(centerXFix, centerP, P) + doubleToFixed(bx - fullW / 2, bits),
+        y: rescale(centerYFix, centerP, P) + doubleToFixed(by - fullH / 2, bits),
+        P,
+    };
 }
 function screenToWorld(sx, sy) {
-    const { worldWidth, worldHeight, worldX0, worldY0 } = worldParamsFor(
-        centerX,
-        centerY,
-        zoom,
-    );
-    if (!fullW || !fullH || !worldWidth || !worldHeight) {
-        return { cx: centerX, cy: centerY };
-    }
-    const s = viewScale || 1;
-    const baseX = (sx - viewOffsetX) / s;
-    const baseY = (sy - viewOffsetY) / s;
-    const u = baseX / fullW;
-    const v = baseY / fullH;
-    const cx = worldX0 + u * worldWidth;
-    const cy = worldY0 + v * worldHeight;
-    return { cx, cy };
+    const pt = screenToWorldExact(sx, sy);
+    return { cx: fixedToDouble(pt.x, pt.P), cy: fixedToDouble(pt.y, pt.P), exact: pt };
 }
-function worldToScreen(cx, cy) {
-    const { worldWidth, worldHeight, worldX0, worldY0 } = worldParamsFor(
-        centerX,
-        centerY,
-        zoom,
-    );
-    if (!fullW || !fullH || !worldWidth || !worldHeight) {
+// World point -> screen. Pass an exact point ({ x, y, P }) as `exact` to
+// stay accurate at deep zoom; otherwise the doubles (cx, cy) are used.
+function worldToScreen(cx, cy, exact) {
+    if (!fullW || !fullH) {
         return { sx: fullW / 2, sy: fullH / 2 };
     }
+    const P = exact ? Math.max(exact.P, centerP) : centerP;
+    const px = exact ? rescale(exact.x, exact.P, P) : doubleToFixed(cx, P);
+    const py = exact ? rescale(exact.y, exact.P, P) : doubleToFixed(cy, P);
+    const bits = P + cssPixelLog2();
+    const bx = fullW / 2 + fixedToDouble(px - rescale(centerXFix, centerP, P), bits);
+    const by = fullH / 2 + fixedToDouble(py - rescale(centerYFix, centerP, P), bits);
     const s = viewScale || 1;
-    const u = (cx - worldX0) / worldWidth;
-    const v = (cy - worldY0) / worldHeight;
-    const baseX = u * fullW;
-    const baseY = v * fullH;
-    const sx = baseX * s + viewOffsetX;
-    const sy = baseY * s + viewOffsetY;
-    return { sx, sy };
+    return { sx: bx * s + viewOffsetX, sy: by * s + viewOffsetY };
 }
+// The view currently on screen (base image + screen transform), exactly.
 function getCurrentView() {
-    const effectiveZoom = zoom * (viewScale || 1);
-    const baseParams = worldParamsFor(centerX, centerY, zoom);
-    const { worldWidth, worldHeight, worldX0, worldY0 } = baseParams;
-    if (!fullW || !fullH || !worldWidth || !worldHeight) {
-        return { cx: centerX, cy: centerY, zoom: effectiveZoom };
-    }
-    const s = viewScale || 1;
-    const baseXCenter = (fullW / 2 - viewOffsetX) / s;
-    const baseYCenter = (fullH / 2 - viewOffsetY) / s;
-    const u = baseXCenter / fullW;
-    const v = baseYCenter / fullH;
-    const cx = worldX0 + u * worldWidth;
-    const cy = worldY0 + v * worldHeight;
-    return { cx, cy, zoom: effectiveZoom };
+    const pt = screenToWorldExact(fullW / 2, fullH / 2);
+    return { x: pt.x, y: pt.y, P: pt.P, zoomLog2: zoomLog2 + Math.log2(viewScale || 1) };
 }
-function lockWorldPointToScreen(worldX, worldY, sx, sy) {
-    const base = worldParamsFor(centerX, centerY, zoom);
+// Adjust the screen offset so base pixel (bx, by) sits under screen (sx, sy).
+function lockBasePointToScreen(bx, by, sx, sy) {
     const s = viewScale || 1;
-    const uNorm = (worldX - base.worldX0) / (base.worldWidth || 1e-9);
-    const vNorm = (worldY - base.worldY0) / (base.worldHeight || 1e-9);
-    const baseX = uNorm * fullW;
-    const baseY = vNorm * fullH;
-    viewOffsetX = sx - s * baseX;
-    viewOffsetY = sy - s * baseY;
+    viewOffsetX = sx - s * bx;
+    viewOffsetY = sy - s * by;
 }
 function resize() {
     const rect = canvas.getBoundingClientRect();
@@ -121,6 +114,7 @@ function resize() {
     baseCanvas.height = canvas.height;
     baseValid = false;
     lastGray = null;
+    setCenterExact(centerXFix, centerYFix, centerP, zoomLog2);
     if (workerReady) {
         requestFullRender();
     }
@@ -345,9 +339,7 @@ function bakeTransformIntoBase() {
 function commitVisualAndReset() {
     const view = getCurrentView();
     bakeTransformIntoBase();
-    centerX = view.cx;
-    centerY = view.cy;
-    zoom = view.zoom;
+    setCenterExact(view.x, view.y, view.P, view.zoomLog2);
     viewScale = 1;
     viewOffsetX = 0;
     viewOffsetY = 0;

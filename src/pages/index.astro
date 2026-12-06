@@ -99,6 +99,9 @@ import "./info.css";
                             value="200"
                         />
                     </label>
+                    <label>
+                        Auto <input type="checkbox" id="autoIter" checked />
+                    </label>
                 </div>
             </div>
         </div>
@@ -172,6 +175,7 @@ import "./info.css";
     </div>
 </Layout>
 
+<script is:inline src="/mandelbrot/bigfixed.js"></script>
 <script is:inline src="/mandelbrot/ui-dom.js"></script>
 <script is:inline src="/mandelbrot/fractal-helpers.js"></script>
 <script is:inline src="/mandelbrot/mandel-set.js"></script>
@@ -180,8 +184,8 @@ import "./info.css";
     // Patch worldToScreen to account for statusbar at top
     // Use getBoundingClientRect for accurate height including any scaling
     const _originalWorldToScreen = worldToScreen;
-    worldToScreen = function(cx, cy) {
-        const result = _originalWorldToScreen(cx, cy);
+    worldToScreen = function(cx, cy, exact) {
+        const result = _originalWorldToScreen(cx, cy, exact);
         const statusBar = document.getElementById('statusBar');
         const statusBarHeight = statusBar ? statusBar.getBoundingClientRect().height : 0;
         return { sx: result.sx, sy: result.sy + statusBarHeight };
