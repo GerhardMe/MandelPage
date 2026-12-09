@@ -79,9 +79,9 @@ function isAutoIter() {
     return !autoIter || autoIter.checked;
 }
 function getManualMaxIter() {
-    const v = mandelIterations ? Number(mandelIterations.value) : 2000;
-    const it = Number.isFinite(v) ? Math.round(v) : 2000;
-    return it > 0 ? Math.min(ITER_CAP, it) : 2000;
+    const v = mandelIterations ? Number(mandelIterations.value) : 1000;
+    const it = Number.isFinite(v) ? Math.round(v) : 1000;
+    return it > 0 ? Math.min(ITER_CAP, it) : 1000;
 }
 function chooseMaxIter(zLog2) {
     if (!isAutoIter()) return getManualMaxIter();
